@@ -6,6 +6,8 @@ import {
   hashString,
   initials,
   initialsAvatar,
+  initialsPngName,
+  parseRendererOutput,
   isImageData,
   stripThumbnailPrefix,
 } from "../src/lib/avatars.ts";
@@ -111,5 +113,24 @@ describe("thumbnail data", () => {
         Buffer.from("00000000-0000-0000-0000-000000000000", "latin1"),
       ),
     );
+  });
+});
+
+describe("initialsPngName", () => {
+  it("is stable and changes with text and colour", () => {
+    const base = initialsPngName("AB", "#000000");
+    assert.match(base, /^[0-9a-f]{8}\.png$/);
+    assert.equal(initialsPngName("AB", "#000000"), base);
+    assert.notEqual(initialsPngName("AC", "#000000"), base);
+    assert.notEqual(initialsPngName("AB", "#000001"), base);
+  });
+});
+
+describe("parseRendererOutput", () => {
+  it("collects the paths reported ok, including ones with spaces", () => {
+    const ok = parseRendererOutput(
+      "ok /tmp/a b/1.png\nerror /tmp/2.png no glyphs\nok /tmp/3.png\n",
+    );
+    assert.deepEqual([...ok], ["/tmp/a b/1.png", "/tmp/3.png"]);
   });
 });

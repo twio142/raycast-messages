@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { appleSecondsToMs } from "./db.ts";
+import { runProcess } from "./process.ts";
 import { query, sqlInt } from "./sqlite.ts";
 
 /** Background colours for initials avatars, picked by a hash of the handle. */
@@ -77,10 +78,13 @@ export function initialsAvatar(
   // macOS's SVG renderer ignores `dy` and `dominant-baseline`, so place the baseline explicitly:
   // centre + half the glyph height (cap height for Latin, ~0.36em; similar for CJK ideographs).
   const baseline = (32 + size * 0.36).toFixed(1);
+  // Measured in Tinycast: centred text renders ~0.05em right of centre (Latin and CJK alike), so
+  // pull it back.
+  const centre = (32 - size * 0.05).toFixed(1);
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">` +
     `<circle cx="32" cy="32" r="32" fill="${avatarColor(handle)}"/>` +
-    `<text x="32" y="${baseline}" text-anchor="middle" fill="#FFFFFF" font-size="${size}" font-weight="600" ` +
+    `<text x="${centre}" y="${baseline}" text-anchor="middle" fill="#FFFFFF" font-size="${size}" font-weight="600" ` +
     `font-family="-apple-system, 'Helvetica Neue', 'PingFang SC', sans-serif">${escapeXml(text)}</text></svg>`;
   return `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`;
 }
@@ -219,5 +223,88 @@ export async function syncAvatars(
       }
     }),
   );
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// Initials as PNG via the bundled `render-initials` helper (swift/render-initials.swift), which
+// centres the glyphs' real ink bounds with Core Text. The SVG above is the fallback.
+
+export const INITIALS_RENDERER = "render-initials";
+const INITIALS_PX = 128;
+/** Bump when the helper's drawing changes, so cached PNGs are redrawn. */
+const INITIALS_VERSION = "swift-1";
+
+export function initialsPngName(text: string, color: string): string {
+  const key = `${INITIALS_VERSION}\u0000${text}\u0000${color}`;
+  return `${hashString(key).toString(16).padStart(8, "0")}.png`;
+}
+
+/** Paths reported as `ok <path>` by the helper. */
+export function parseRendererOutput(stdout: string): Set<string> {
+  const ok = new Set<string>();
+  for (const line of stdout.split("\n")) {
+    if (line.startsWith("ok ")) ok.add(line.slice(3));
+  }
+  return ok;
+}
+
+function executable(file: string): boolean {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return true;
+  } catch {
+    // Raycast has been known to drop the executable bit on assets.
+    try {
+      fs.chmodSync(file, 0o755);
+      fs.accessSync(file, fs.constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+/**
+ * Makes sure `supportPath/avatars/initials/<name>.png` exists for every `{ text, color }`, rendering
+ * the missing ones in one run of the helper in `assetsPath`. Returns `initialsPngName` → absolute
+ * path for those available; anything missing (no helper, a failed render) falls back to the SVG.
+ */
+export async function syncInitialsPngs(
+  supportPath: string,
+  assetsPath: string,
+  avatars: { text: string; color: string }[],
+): Promise<Map<string, string>> {
+  const dir = path.join(avatarDir(supportPath), "initials");
+  const result = new Map<string, string>();
+  const missing: string[] = [];
+  for (const { text, color } of avatars) {
+    if (!text) continue;
+    const name = initialsPngName(text, color);
+    const file = path.join(dir, name);
+    if (result.has(name)) continue;
+    if (fs.existsSync(file)) {
+      result.set(name, file);
+    } else if (!missing.includes(file)) {
+      missing.push(text, color, file);
+    }
+  }
+  if (missing.length === 0) return result;
+
+  const renderer = path.join(assetsPath, INITIALS_RENDERER);
+  if (!executable(renderer)) return result;
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const { stdout } = await runProcess(renderer, [
+      String(INITIALS_PX),
+      ...missing,
+    ]);
+    const ok = parseRendererOutput(stdout);
+    for (let i = 2; i < missing.length; i += 3) {
+      if (ok.has(missing[i])) result.set(path.basename(missing[i]), missing[i]);
+    }
+  } catch {
+    // Helper failed or timed out: SVG fallback for the missing ones.
+  }
   return result;
 }

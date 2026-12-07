@@ -62,8 +62,11 @@ On each launch, read every `AddressBook-v22.abcddb` under `~/Library/Application
 
 - **Photo:** `ZTHUMBNAILIMAGEDATA` with its leading `0x01` byte dropped (JPEG). Sources without that column: the file `Sources/<id>/Images/<UUID>` matching the contact's `ZUNIQUEID` (UUID part, before `:`), if present.
 - Written once to `supportPath/avatars/<ZUNIQUEID UUID>.jpg`, rewritten when the contact's `ZMODIFICATIONDATE` is newer than the file. Avatars of contacts that no longer exist are not cleaned up (small, harmless).
-- **List icon:** `{ source: <absolute path>, mask: Image.Mask.Circle }`.
-- **No photo, or unmatched handle:** an initials avatar generated in TS as an SVG `data:` URL (circle with a colour picked from a fixed palette by a hash of the handle, up to two initials; CJK names use the first character of the family name; no name → `Icon.Person`).
+- **List icon:** the photo as a `data:image/jpeg;base64,…` URL (read once per run) with `mask: Image.Mask.Circle`. Not a file path: Tinycast draws file-path icons at 76% of the slot, like app icons, but `data:` URLs at full size (RESEARCH §4).
+- **No photo:** an initials avatar: up to two initials (CJK names: the first character of the family name), white on a circle whose colour comes from a fixed palette by a hash of the contact (`ZUNIQUEID`, else its first handle), so all of a contact's handles share one avatar. Unmatched handle or no name → `Icon.Person`.
+  - **Rendered by a Swift helper** when available: `swift/render-initials.swift`, compiled into `assets/render-initials` by `npm run build` (not committed). Usage: `render-initials <px> <text> <#rrggbb> <out.png> [...]`, printing `ok <path>` / `error <path> <reason>` per avatar. It sets the text with Core Text in the semibold system font, with Simplified Chinese as the language for CJK text (so macOS picks PingFang SC itself), and centres the glyphs' ink bounds (`CTLineGetImageBounds`), not the em box.
+  - Called once per run of the Messages command with every contact avatar not yet cached; 128 px PNGs cached as `supportPath/avatars/initials/<hash of version + text + colour>.png`, passed as `data:` URLs.
+  - **Fallback:** an SVG `data:` URL generated in TS when the helper is missing, not executable (the executable bit is restored with `chmod` first, for Raycast), or fails. Its text is placed at `x = 32 − 0.05 × font size` and baseline `y = 32 + 0.36 × font size` (RESEARCH §4).
 - **Detail panel:** the photo as a `data:` URL is not used (the detail is about the message, not the sender).
 
 ### Pinyin
@@ -137,7 +140,9 @@ src/
   lib/sqlite.ts         # spawn sqlite3, JSON, errors
   lib/db.ts             # chat and message queries, text decoding, dates
   lib/contacts.ts       # AddressBook reading, normalisation, pinyin keywords
-  lib/avatars.ts        # photo extraction to supportPath, initials SVG
+  lib/avatars.ts        # photo extraction to supportPath, initials PNG (via helper) and SVG
+swift/
+  render-initials.swift # initials avatar renderer (Core Text), compiled into assets/
   lib/send.ts           # AppleScript sending
   lib/otp.ts            # code scorer
   lib/markdown.ts       # escaping, detail Markdown, image previews
@@ -145,7 +150,7 @@ src/
 
 ## Build and install
 
-Scripts as in `../alfred-to-tinycast/RESEARCH.md` §4: `build` = `ray build -e dist`, `dev` = `ray develop`. Install in Tinycast via Settings → Extensions → Install from Raycast; reinstall after every build.
+Scripts as in `../alfred-to-tinycast/RESEARCH.md` §4, plus the Swift helper: `build` = `swiftc -O swift/render-initials.swift -o assets/render-initials && ray build -e dist` (run it outside the sandbox: `swiftc` writes caches under `/var/folders`), `dev` = `ray develop`. Install in Tinycast via Settings → Extensions → Install from Raycast; reinstall after every build.
 
 ## Before building the commands
 

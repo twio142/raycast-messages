@@ -1,7 +1,15 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { hasCJK, initials, syncAvatars, type PhotoSource } from "./avatars.ts";
+import {
+  avatarColor,
+  hasCJK,
+  initials,
+  initialsPngName,
+  syncAvatars,
+  syncInitialsPngs,
+  type PhotoSource,
+} from "./avatars.ts";
 import { SqliteError, query } from "./sqlite.ts";
 
 export const ADDRESS_BOOK_SOURCES = path.join(
@@ -20,6 +28,10 @@ export interface Contact {
   keywords: string[];
   /** Absolute path of the cached photo, if any. */
   photoPath?: string;
+  /** Picks the initials avatar colour; the same for all of a contact's handles. */
+  colorKey: string;
+  /** Absolute path of the rendered initials PNG, if any (else the SVG is used). */
+  initialsPath?: string;
 }
 
 export interface ContactBook {
@@ -185,6 +197,8 @@ export interface LoadContactsOptions {
   countryCode: string;
   /** Write avatars to `supportPath/avatars`; omit to skip photos. */
   supportPath?: string;
+  /** The extension's assets folder, holding the `render-initials` helper; omit to skip PNG initials. */
+  assetsPath?: string;
   /** Compute pinyin keywords (loads `pinyin-pro` only when a CJK name exists). */
   pinyin?: boolean;
 }
@@ -196,7 +210,7 @@ export interface LoadContactsOptions {
 export async function loadContacts(
   options: LoadContactsOptions,
 ): Promise<ContactBook> {
-  const { countryCode, supportPath, pinyin = true } = options;
+  const { countryCode, supportPath, assetsPath, pinyin = true } = options;
   const databases = listSourceDatabases();
   const perSource = await Promise.all(
     databases.map(async (database) => {
@@ -235,6 +249,7 @@ export async function loadContacts(
           name,
           initials: initials(row.first ?? "", row.last ?? "", row.org ?? ""),
           keywords: [],
+          colorKey: uid || keys[0],
         },
         keys,
         uid,
@@ -273,6 +288,25 @@ export async function loadContacts(
     for (const entry of entries) {
       const photo = photos.get(entry.uid);
       if (photo) entry.contact.photoPath = photo;
+    }
+  }
+
+  if (supportPath && assetsPath) {
+    const needInitials = entries
+      .map((e) => e.contact)
+      .filter((c) => !c.photoPath && c.initials);
+    const pngs = await syncInitialsPngs(
+      supportPath,
+      assetsPath,
+      needInitials.map((c) => ({
+        text: c.initials,
+        color: avatarColor(c.colorKey),
+      })),
+    );
+    for (const contact of needInitials) {
+      contact.initialsPath = pngs.get(
+        initialsPngName(contact.initials, avatarColor(contact.colorKey)),
+      );
     }
   }
 

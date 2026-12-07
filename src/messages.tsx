@@ -54,6 +54,7 @@ export default function Command() {
     const contactsPromise = loadContacts({
       countryCode: defaultCountryCode,
       supportPath: environment.supportPath,
+      assetsPath: environment.assetsPath,
     }).catch(() => EMPTY_BOOK);
     try {
       const [chats, contacts] = await Promise.all([

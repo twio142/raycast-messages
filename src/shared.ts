@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import {
   Color,
   Icon,
@@ -62,14 +63,39 @@ export async function showLoadError(error: unknown): Promise<void> {
   });
 }
 
+const dataUrls = new Map<string, string | null>();
+
+/**
+ * The file as a `data:` URL, cached per run. Tinycast draws icons loaded from a file path at 76% of
+ * the slot, like app icons (`ExtensionIconCache.extent`), but draws `data:` URLs at full size.
+ */
+function fileDataUrl(file: string, mime: string): string | undefined {
+  let url = dataUrls.get(file);
+  if (url === undefined) {
+    try {
+      url = `data:${mime};base64,${fs.readFileSync(file).toString("base64")}`;
+    } catch {
+      url = null;
+    }
+    dataUrls.set(file, url);
+  }
+  return url ?? undefined;
+}
+
 /** Contact photo, else an initials avatar, else a generic person icon. */
 export function avatarIcon(
   handle: string,
   contact: Contact | undefined,
 ): Image.ImageLike {
-  if (contact?.photoPath)
-    return { source: contact.photoPath, mask: Image.Mask.Circle };
-  const svg = contact ? initialsAvatar(contact.initials, handle) : undefined;
+  const photo =
+    contact?.photoPath && fileDataUrl(contact.photoPath, "image/jpeg");
+  if (photo) return { source: photo, mask: Image.Mask.Circle };
+  const png =
+    contact?.initialsPath && fileDataUrl(contact.initialsPath, "image/png");
+  if (png) return { source: png };
+  const svg = contact
+    ? initialsAvatar(contact.initials, contact.colorKey || handle)
+    : undefined;
   return svg ? { source: svg } : Icon.Person;
 }
 

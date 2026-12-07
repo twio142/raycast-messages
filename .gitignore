@@ -13,3 +13,6 @@ compiled_raycast_rust
 
 # misc
 .DS_Store
+
+# compiled helper (swift/render-initials.swift)
+/assets/render-initials
