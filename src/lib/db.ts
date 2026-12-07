@@ -1,5 +1,6 @@
 import os from "node:os";
 import path from "node:path";
+import type { ReactionRow } from "./reactions.ts";
 import { query, sqlInt } from "./sqlite.ts";
 
 export const CHAT_DB = path.join(
@@ -356,6 +357,50 @@ export async function loadMessages(chatId: number): Promise<Message[]> {
       };
     })
     .filter((message) => message.text || message.attachments.length > 0);
+}
+
+interface ReactionDbRow {
+  target: string | null;
+  type: number;
+  emoji: string | null;
+  date: number;
+  fromMe: number;
+  handle: string | null;
+}
+
+/** Reaction rows (2000–3999) in the chat whose target is one of `guids`, oldest first. */
+export async function loadReactions(
+  chatId: number,
+  guids: string[],
+): Promise<ReactionRow[]> {
+  if (guids.length === 0) return [];
+  const list = guids.map((g) => `'${g.replace(/'/g, "''")}'`).join(", ");
+  // rtrim(g, <g without '/' and ':'>) keeps g up to its last '/' or ':'; the rest is the target guid.
+  const sql = `
+    SELECT * FROM (
+      SELECT substr(m.associated_message_guid, length(rtrim(m.associated_message_guid,
+          replace(replace(m.associated_message_guid, '/', ''), ':', ''))) + 1) AS target,
+        m.associated_message_type AS type, m.associated_message_emoji AS emoji, m.date AS date,
+        m.is_from_me AS fromMe, h.id AS handle
+      FROM chat_message_join cmj
+        JOIN message m ON m.ROWID = cmj.message_id
+        LEFT JOIN handle h ON h.ROWID = m.handle_id
+      WHERE cmj.chat_id = ${sqlInt(chatId)} AND m.associated_message_type BETWEEN 2000 AND 3999
+    )
+    WHERE target IN (${list})
+    ORDER BY date`;
+  const rows = await query<ReactionDbRow>(CHAT_DB, sql);
+  return rows.map((row) => {
+    const fromMe = row.fromMe === 1;
+    return {
+      target: row.target ?? "",
+      type: row.type,
+      emoji: row.emoji ?? "",
+      date: appleToDate(row.date),
+      fromMe,
+      handle: fromMe ? "" : (row.handle ?? ""),
+    };
+  });
 }
 
 interface IncomingRow {
