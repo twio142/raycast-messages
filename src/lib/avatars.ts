@@ -203,7 +203,9 @@ export async function syncAvatars(
       try {
         const rows = await query<{ pk: number; data: string }>(
           database,
-          `SELECT Z_PK AS pk, hex(ZTHUMBNAILIMAGEDATA) AS data FROM ZABCDRECORD WHERE Z_PK IN (${pks})`,
+          // A thumbnail starting with 0x02 is a reference to an image stored elsewhere, not the
+          // image; the full picture is then often inline in ZIMAGEDATA (also 0x01 + JPEG).
+          `SELECT Z_PK AS pk, CASE WHEN substr(ZTHUMBNAILIMAGEDATA, 1, 1) = x'01' THEN hex(ZTHUMBNAILIMAGEDATA) ELSE hex(ZIMAGEDATA) END AS data FROM ZABCDRECORD WHERE Z_PK IN (${pks})`,
         );
         for (const row of rows) {
           const source = byPk.get(row.pk);

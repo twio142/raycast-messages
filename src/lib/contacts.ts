@@ -10,7 +10,7 @@ import {
   syncInitialsPngs,
   type PhotoSource,
 } from "./avatars.ts";
-import { SqliteError, query } from "./sqlite.ts";
+import { query } from "./sqlite.ts";
 
 export const ADDRESS_BOOK_SOURCES = path.join(
   os.homedir(),
@@ -37,6 +37,8 @@ export interface Contact {
 export interface ContactBook {
   lookup(handle: string): Contact | undefined;
   readonly size: number;
+  /** The "My Card" contact, if any source marks one. */
+  readonly me?: Contact;
 }
 
 export const EMPTY_BOOK: ContactBook = { lookup: () => undefined, size: 0 };
@@ -139,15 +141,18 @@ interface RecordRow {
   uid: string | null;
   modified: number | null;
   hasThumb: number;
+  /** 1 for the "My Card" record of this source. */
+  isMe: number;
   phones: unknown;
   emails: unknown;
 }
 
-function recordQuery(withThumbnail: boolean): string {
+function recordQuery(has: { thumbnail: boolean; me: boolean }): string {
   return `
     SELECT r.Z_PK AS pk, r.ZFIRSTNAME AS first, r.ZLASTNAME AS last, r.ZORGANIZATION AS org,
       r.ZUNIQUEID AS uid, r.ZMODIFICATIONDATE AS modified,
-      ${withThumbnail ? "(r.ZTHUMBNAILIMAGEDATA IS NOT NULL)" : "0"} AS hasThumb,
+      ${has.thumbnail ? "(r.ZTHUMBNAILIMAGEDATA IS NOT NULL OR r.ZIMAGEDATA IS NOT NULL)" : "0"} AS hasThumb,
+      ${has.me ? "(r.ZCONTAINERWHERECONTACTISME IS NOT NULL)" : "0"} AS isMe,
       (SELECT json_group_array(p.ZFULLNUMBER) FROM ZABCDPHONENUMBER p
         WHERE p.ZOWNER = r.Z_PK AND p.ZFULLNUMBER IS NOT NULL) AS phones,
       (SELECT json_group_array(e.ZADDRESS) FROM ZABCDEMAILADDRESS e
@@ -157,15 +162,23 @@ function recordQuery(withThumbnail: boolean): string {
 }
 
 async function readSource(database: string): Promise<RecordRow[]> {
-  try {
-    return await query<RecordRow>(database, recordQuery(true));
-  } catch (error) {
-    // Older schema without ZTHUMBNAILIMAGEDATA: photos live in Sources/<id>/Images.
-    if (error instanceof SqliteError && /no such column/i.test(error.message)) {
-      return query<RecordRow>(database, recordQuery(false));
-    }
-    throw error;
-  }
+  // Columns vary by source and schema version: older sources have no ZTHUMBNAILIMAGEDATA (their
+  // photos live in Sources/<id>/Images), and some have no ZCONTAINERWHERECONTACTISME.
+  const columns = new Set(
+    (
+      await query<{ name: string }>(
+        database,
+        "SELECT name FROM pragma_table_info('ZABCDRECORD')",
+      )
+    ).map((c) => c.name),
+  );
+  return query<RecordRow>(
+    database,
+    recordQuery({
+      thumbnail: columns.has("ZTHUMBNAILIMAGEDATA"),
+      me: columns.has("ZCONTAINERWHERECONTACTISME"),
+    }),
+  );
 }
 
 function stringList(value: unknown): string[] {
@@ -231,6 +244,8 @@ export async function loadContacts(
   }
   const entries: Entry[] = [];
   const photoSources: PhotoSource[] = [];
+  // Several sources (e.g. iCloud and On My Mac) can each mark a "My Card"; picked after photos load.
+  const meCandidates: Contact[] = [];
 
   for (const { database, rows } of perSource) {
     for (const row of rows) {
@@ -242,15 +257,19 @@ export async function loadContacts(
         ),
         ...stringList(row.emails).map((email) => email.trim().toLowerCase()),
       ];
-      if (keys.length === 0) continue;
+      const isMe = row.isMe === 1;
+      // Contacts without a phone or email can't match a handle; keep the "My Card" anyway.
+      if (keys.length === 0 && !isMe) continue;
       const uid = (row.uid ?? "").split(":")[0];
+      const contact: Contact = {
+        name,
+        initials: initials(row.first ?? "", row.last ?? "", row.org ?? ""),
+        keywords: [],
+        colorKey: uid || keys[0] || name,
+      };
+      if (isMe) meCandidates.push(contact);
       entries.push({
-        contact: {
-          name,
-          initials: initials(row.first ?? "", row.last ?? "", row.org ?? ""),
-          keywords: [],
-          colorKey: uid || keys[0],
-        },
+        contact,
         keys,
         uid,
         first: row.first ?? "",
@@ -319,6 +338,7 @@ export async function loadContacts(
 
   return {
     size: entries.length,
+    me: meCandidates.find((c) => c.photoPath) ?? meCandidates[0],
     lookup(handle: string) {
       for (const key of handleKeys(handle, countryCode)) {
         const contact = map.get(key);

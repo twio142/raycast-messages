@@ -60,7 +60,8 @@ On each launch, read every `AddressBook-v22.abcddb` under `~/Library/Application
 
 ### Avatars
 
-- **Photo:** `ZTHUMBNAILIMAGEDATA` with its leading `0x01` byte dropped (JPEG). Sources without that column: the file `Sources/<id>/Images/<UUID>` matching the contact's `ZUNIQUEID` (UUID part, before `:`), if present.
+- **My Card:** the record with `ZCONTAINERWHERECONTACTISME` set (sources lacking that column have none). Several sources (e.g. iCloud and On My Mac) can each have one; the first whose photo loads wins, else the first. It is kept even without a phone or email. Each source's columns are read with `pragma_table_info` first, since they vary.
+- **Photo:** `ZTHUMBNAILIMAGEDATA` with its leading `0x01` byte dropped (JPEG). A thumbnail starting with `0x02` is a 38-byte reference, not an image; then `ZIMAGEDATA` (same `0x01` + JPEG layout) is used. Sources without that column: the file `Sources/<id>/Images/<UUID>` matching the contact's `ZUNIQUEID` (UUID part, before `:`), if present.
 - Written once to `supportPath/avatars/<ZUNIQUEID UUID>.jpg`, rewritten when the contact's `ZMODIFICATIONDATE` is newer than the file. Avatars of contacts that no longer exist are not cleaned up (small, harmless).
 - **List icon:** the photo as a `data:image/jpeg;base64,…` URL (read once per run) with `mask: Image.Mask.Circle`. Not a file path: Tinycast draws file-path icons at 76% of the slot, like app icons, but `data:` URLs at full size (RESEARCH §4).
 - **No photo:** an initials avatar: up to two initials (CJK names: the first character of the family name), white on a circle whose colour comes from a fixed palette by a hash of the contact (`ZUNIQUEID`, else its first handle), so all of a contact's handles share one avatar. Unmatched handle or no name → `Icon.Person`.
@@ -90,7 +91,7 @@ A `List` of chats with at least one message in the last 3 months, newest first. 
 
 A `List` of the last 100 messages of the chat, newest first, `filtering={false}`. The search bar is the reply draft (placeholder "Type a reply…").
 
-- **Title:** first line of the text with prefixes as in Alfred: `↩︎` reply, `🖼` image, `📎` other attachment, `⚠︎` not delivered (own message with `is_delivered = 0`). **Accessories:** an unread dot for unread incoming messages, then the time. **Icon:** `Icon.Person`-style "me" icon for own messages, the contact's avatar for incoming ones.
+- **Title:** first line of the text with prefixes as in Alfred: `↩︎` reply, `🖼` image, `📎` other attachment, `⚠︎` not delivered (own message with `is_delivered = 0`). **Accessories:** an unread dot for unread incoming messages, then the time. **Icon:** your "My Card" avatar for own messages (photo or initials, as for any contact; `Icon.PersonCircle` in blue if there is none), the contact's avatar for incoming ones.
 - **Detail panel** (`isShowingDetail`), toggled by Toggle Details (⌘D, to be checked against Tinycast's reserved shortcuts). The state is saved in `LocalStorage` so it persists across runs.
 - **Actions** (first section depends on the draft):
   - Draft non-empty: Send "<draft>" (Return). Sends via AppleScript, clears the search bar, reloads the thread, shows a success toast. On failure: failure toast with the AppleScript error, draft kept.

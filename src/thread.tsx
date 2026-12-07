@@ -321,7 +321,13 @@ export default function Thread({ chat, title, contacts, onChange }: Props) {
       <List.Item
         key={message.id}
         id={String(message.id)}
-        icon={message.fromMe ? ME_ICON : avatarIcon(handle, contact)}
+        icon={
+          message.fromMe
+            ? contacts.me
+              ? avatarIcon("", contacts.me)
+              : ME_ICON
+            : avatarIcon(handle, contact)
+        }
         title={messageTitle(message)}
         accessories={[
           ...(!message.fromMe && !message.read ? [UNREAD_ACCESSORY] : []),
