@@ -24,6 +24,7 @@ import {
   formatDate,
   isImage,
   loadMessages,
+  loadReactions,
   type Attachment,
   type Chat,
   type Message,
@@ -35,6 +36,13 @@ import {
   singleUrl,
   type QuotedMessage,
 } from "./lib/markdown.ts";
+import {
+  reactionsDetail,
+  reactionsText,
+  reactionsTooltip,
+  resolveReactions,
+  type Reaction,
+} from "./lib/reactions.ts";
 import { sendMessage } from "./lib/send.ts";
 import {
   ME_ICON,
@@ -99,6 +107,9 @@ function existingAttachment(message: Message): Attachment | undefined {
 
 export default function Thread({ chat, title, contacts, onChange }: Props) {
   const [messages, setMessages] = useState<Message[]>([]);
+  const [reactions, setReactions] = useState<Map<string, Reaction[]>>(
+    new Map(),
+  );
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<unknown>();
   const [draft, setDraft] = useState("");
@@ -112,7 +123,13 @@ export default function Thread({ chat, title, contacts, onChange }: Props) {
     setIsLoading(true);
     try {
       const loaded = await loadMessages(chat.id);
+      // Reactions are extra: if their query fails, still show the messages.
+      const rows = await loadReactions(
+        chat.id,
+        loaded.map((m) => m.guid),
+      ).catch(() => []);
       setMessages(loaded);
+      setReactions(resolveReactions(rows));
       setError(undefined);
     } catch (e) {
       setError(e);
@@ -148,6 +165,15 @@ export default function Thread({ chat, title, contacts, onChange }: Props) {
     (message: Message) => {
       if (message.fromMe) return "Me";
       const handle = message.handle || chat.handle;
+      return contacts.lookup(handle)?.name ?? handle;
+    },
+    [chat.handle, contacts],
+  );
+
+  const reactorName = useCallback(
+    (reaction: Reaction) => {
+      if (reaction.fromMe) return "Me";
+      const handle = reaction.handle || chat.handle;
       return contacts.lookup(handle)?.name ?? handle;
     },
     [chat.handle, contacts],
@@ -235,6 +261,7 @@ export default function Thread({ chat, title, contacts, onChange }: Props) {
     const contact = message.fromMe ? undefined : contacts.lookup(handle);
     const url = singleUrl(message.text);
     const attachment = existingAttachment(message);
+    const messageReactions = reactions.get(message.guid) ?? [];
 
     let primary: ReactElement | null = sendAction;
     if (!primary) {
@@ -290,6 +317,12 @@ export default function Thread({ chat, title, contacts, onChange }: Props) {
                 title="Status"
                 text={status(message)}
               />
+              {messageReactions.length > 0 ? (
+                <List.Item.Detail.Metadata.Label
+                  title="Reactions"
+                  text={reactionsDetail(messageReactions, reactorName)}
+                />
+              ) : null}
               {message.attachments.length > 0 ? (
                 <List.Item.Detail.Metadata.Separator />
               ) : null}
@@ -331,6 +364,14 @@ export default function Thread({ chat, title, contacts, onChange }: Props) {
         title={messageTitle(message)}
         accessories={[
           ...(!message.fromMe && !message.read ? [UNREAD_ACCESSORY] : []),
+          ...(messageReactions.length > 0
+            ? [
+                {
+                  text: reactionsText(messageReactions),
+                  tooltip: reactionsTooltip(messageReactions, reactorName),
+                },
+              ]
+            : []),
           { text: formatDate(message.date) },
         ]}
         detail={detail}
