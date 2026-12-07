@@ -1,0 +1,61 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "messages",
+  "title": "Messages",
+  "description": "Read and reply to Messages.app conversations, and paste recent OTP codes.",
+  "icon": "extension-icon.png",
+  "author": "twio142",
+  "license": "MIT",
+  "platforms": [
+    "macOS"
+  ],
+  "categories": [
+    "Communication"
+  ],
+  "commands": [
+    {
+      "name": "messages",
+      "title": "Messages",
+      "subtitle": "Messages",
+      "description": "Browse recent chats, read a thread and reply.",
+      "mode": "view"
+    },
+    {
+      "name": "paste-otp",
+      "title": "Paste OTP Code",
+      "subtitle": "Messages",
+      "description": "Paste a one-time code from a message received in the last 5 minutes; pick one when there are several.",
+      "mode": "view"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "defaultCountryCode",
+      "title": "Default Country Code",
+      "description": "Your country calling code, e.g. +1 or +49. Contact numbers saved without one (such as 0171 2345678) are matched to Messages handles by adding this code.",
+      "type": "textfield",
+      "required": true,
+      "placeholder": "+1"
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^2.15.1",
+    "pinyin-pro": "^3.26.0"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.0.4",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.0.10",
+    "eslint": "^9.22.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.2"
+  },
+  "scripts": {
+    "build": "ray build -e dist",
+    "dev": "ray develop",
+    "lint": "ray lint",
+    "fix-lint": "ray lint --fix",
+    "typecheck": "tsc --noEmit",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/*.test.ts"
+  }
+}
