@@ -6,7 +6,7 @@ import {
   environment,
   Keyboard,
 } from "@raycast/api";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EMPTY_BOOK, loadContacts, type ContactBook } from "./lib/contacts.ts";
 import {
   firstLineOf,
@@ -23,6 +23,7 @@ import {
   preferences,
   showLoadError,
 } from "./shared.ts";
+import { rankBy } from "./lib/search.ts";
 import Thread from "./thread.tsx";
 
 interface State {
@@ -75,10 +76,43 @@ export default function Command() {
   }, [load]);
 
   const { chats, contacts, isLoading, error } = state;
+  const [searchText, setSearchText] = useState("");
+
+  const rows = useMemo(
+    () =>
+      chats.map((chat) => {
+        const contact = contacts.lookup(chat.handle);
+        return {
+          chat,
+          contact,
+          title: contact?.name ?? chat.handle,
+          subtitle: chatSubtitle(chat),
+        };
+      }),
+    [chats, contacts],
+  );
+
+  const visible = useMemo(
+    () =>
+      rankBy(rows, searchText, (row) => ({
+        name: row.title,
+        keywords: row.contact?.keywords ?? [],
+        handle: row.chat.handle,
+        text: row.subtitle,
+      })),
+    [rows, searchText],
+  );
 
   return (
-    <List isLoading={isLoading} searchBarPlaceholder="Search chats…">
-      {error && chats.length === 0 ? (
+    <List
+      isLoading={isLoading}
+      searchBarPlaceholder="Search chats…"
+      filtering={false}
+      onSearchTextChange={setSearchText}
+    >
+      {searchText.trim() && chats.length > 0 ? (
+        <List.EmptyView icon={Icon.MagnifyingGlass} title="No matching chats" />
+      ) : error && chats.length === 0 ? (
         <List.EmptyView
           icon={Icon.Warning}
           title={errorTitle(error)}
@@ -98,10 +132,7 @@ export default function Command() {
           title="No chats in the last 3 months"
         />
       )}
-      {chats.map((chat) => {
-        const contact = contacts.lookup(chat.handle);
-        const title = contact?.name ?? chat.handle;
-        const subtitle = chatSubtitle(chat);
+      {visible.map(({ chat, contact, title, subtitle }) => {
         return (
           <List.Item
             key={chat.id}
@@ -109,7 +140,6 @@ export default function Command() {
             icon={avatarIcon(chat.handle, contact)}
             title={title}
             subtitle={subtitle}
-            keywords={[chat.handle, ...(contact?.keywords ?? [])]}
             accessories={[
               ...(chat.unread ? [UNREAD_ACCESSORY] : []),
               { text: formatDate(chat.lastDate) },
