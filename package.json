@@ -22,9 +22,16 @@
     },
     {
       "name": "paste-otp",
-      "title": "Paste OTP Code",
+      "title": "Paste Verification Code",
       "subtitle": "Messages",
-      "description": "Paste a one-time code from a message received in the last 5 minutes; pick one when there are several.",
+      "description": "Paste a one-time code from a message received in the last 5 minutes; when there are several, open a list to choose one.",
+      "mode": "no-view"
+    },
+    {
+      "name": "pick-otp",
+      "title": "Choose Verification Code",
+      "subtitle": "Messages",
+      "description": "List one-time codes from messages received in the last 5 minutes and paste the one you choose.",
       "mode": "view"
     }
   ],
